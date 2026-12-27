@@ -1,101 +1,150 @@
-# Huawei Allen Linux Kernel
+# How do I submit patches to Android Common Kernels
 
-Linux **5.10.274** for Huawei Mate 60 Pro **ALN-AL00 / HWALN**, Kirin 9000S.
-This repository starts from the published 5.10.43 device source and includes
-ordered Linux 5.10 stable updates and the device adaptations needed to boot it.
+1. BEST: Make all of your changes to upstream Linux. If appropriate, backport to the stable releases.
+   These patches will be merged automatically in the corresponding common kernels. If the patch is already
+   in upstream Linux, post a backport of the patch that conforms to the patch requirements below.
+   - Do not send patches upstream that contain only symbol exports. To be considered for upstream Linux,
+additions of `EXPORT_SYMBOL_GPL()` require an in-tree modular driver that uses the symbol -- so include
+the new driver or changes to an existing driver in the same patchset as the export.
+   - When sending patches upstream, the commit message must contain a clear case for why the patch
+is needed and beneficial to the community. Enabling out-of-tree drivers or functionality is not
+not a persuasive case.
 
-The repository root is the kernel source root: `Makefile`, `Kconfig`, `arch/`,
-`drivers/`, `include/` and `scripts/` are used directly.
+2. LESS GOOD: Develop your patches out-of-tree (from an upstream Linux point-of-view). Unless these are
+   fixing an Android-specific bug, these are very unlikely to be accepted unless they have been
+   coordinated with kernel-team@android.com. If you want to proceed, post a patch that conforms to the
+   patch requirements below.
 
-## Configurations
+# Common Kernel patch requirements
 
-One source tree provides two standard ARM64 defconfigs:
+- All patches must conform to the Linux kernel coding standards and pass `script/checkpatch.pl`
+- Patches shall not break gki_defconfig or allmodconfig builds for arm, arm64, x86, x86_64 architectures
+(see  https://source.android.com/setup/build/building-kernels)
+- If the patch is not merged from an upstream branch, the subject must be tagged with the type of patch:
+`UPSTREAM:`, `BACKPORT:`, `FROMGIT:`, `FROMLIST:`, or `ANDROID:`.
+- All patches must have a `Change-Id:` tag (see https://gerrit-review.googlesource.com/Documentation/user-changeid.html)
+- If an Android bug has been assigned, there must be a `Bug:` tag.
+- All patches must have a `Signed-off-by:` tag by the author and the submitter
 
-| Configuration | Behavior |
-| --- | --- |
-| `allen_secure_defconfig` | Accepted #101 security settings: mandatory module signatures, Huawei root checks/scanning, and SELinux Enforcing. |
-| `allen_relaxed_defconfig` | Accepted #103 debug settings: module signatures generated but not mandatory; Huawei root checks/scanning disabled; SELinux starts Enforcing and permits an explicit Magisk `setenforce` change after boot. |
+Additional requirements are listed below based on patch type
 
-Both configurations are in `arch/arm64/configs/` and retain ThinLTO, enforcing
-CFI, BTI/BHB and PRMEM/HKIP. The relaxed profile does not disable every kernel
-hardening feature. There is no automatic permissive-startup service.
+## Requirements for backports from mainline Linux: `UPSTREAM:`, `BACKPORT:`
 
-The public trust certificate is included as
-`certs/allen-stock-module-signing.pem`. Private signing keys are not included.
+- If the patch is a cherry-pick from Linux mainline with no changes at all
+    - tag the patch subject with `UPSTREAM:`.
+    - add upstream commit information with a `(cherry picked from commit ...)` line
+    - Example:
+        - if the upstream commit message is
+```
+        important patch from upstream
 
-## Build
+        This is the detailed description of the important patch
 
-Use x86_64 Linux and **Android Clang/LLD 12.0.7, clang-r416183b1** (Android
-build 7485623). Install GNU make, bash, Python 3, host GCC/G++, bc, flex, bison,
-pkg-config, OpenSSL and libelf development packages, and standard Unix tools.
+        Signed-off-by: Fred Jones <fred.jones@foo.org>
+```
+>- then Joe Smith would upload the patch for the common kernel as
+```
+        UPSTREAM: important patch from upstream
 
-From this repository root:
+        This is the detailed description of the important patch
 
-```sh
-export ALLEN_CLANG=/absolute/path/to/clang-r416183b1
-export ALLEN_OUT="$PWD/out/allen"
-export PATH="$ALLEN_CLANG/bin:$PATH"
-mkdir -p "$ALLEN_OUT"
+        Signed-off-by: Fred Jones <fred.jones@foo.org>
 
-make_allen() {
-    make ARCH=arm64 O="$ALLEN_OUT" LLVM=1 LLVM_IAS=1 \
-        CROSS_COMPILE=aarch64-linux-gnu- \
-        CROSS_COMPILE_COMPAT=arm-linux-gnueabi- \
-        CLANG_PREBUILTS_PATH="$ALLEN_CLANG/" LOCALVERSION= \
-        LD="$ALLEN_CLANG/bin/ld.lld --thinlto-jobs=2 --thinlto-cache-policy=cache_size_bytes=1g" \
-        "$@"
-}
-
-make_allen allen_secure_defconfig
-make_allen olddefconfig
-make_allen -j8 Image modules
+        Bug: 135791357
+        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
+        (cherry picked from commit c31e73121f4c1ec41143423ac6ce3ce6dafdcec1)
+        Signed-off-by: Joe Smith <joe.smith@foo.org>
 ```
 
-For the debug profile, select `allen_relaxed_defconfig` instead. Use separate
-output directories when keeping both builds.
+- If the patch requires any changes from the upstream version, tag the patch with `BACKPORT:`
+instead of `UPSTREAM:`.
+    - use the same tags as `UPSTREAM:`
+    - add comments about the changes under the `(cherry picked from commit ...)` line
+    - Example:
+```
+        BACKPORT: important patch from upstream
 
-The outputs are relative to `ALLEN_OUT`:
+        This is the detailed description of the important patch
 
-- `arch/arm64/boot/Image`
-- `drivers/platform_drivers/modem/modem_driver.ko`
+        Signed-off-by: Fred Jones <fred.jones@foo.org>
 
-Kbuild creates a fresh local signing key and certificate in the output's
-`certs/` directory when no key is supplied. Keep its private key local. Strip
-and sign a deployable module using that same build's `scripts/sign-file` and
-key. Match the kernel and module versions, symbol CRCs and signing identity;
-do not combine a new kernel with an incompatible stock module. New keys and
-build timestamps mean a fresh build is not byte-identical to the test images.
+        Bug: 135791357
+        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
+        (cherry picked from commit c31e73121f4c1ec41143423ac6ce3ce6dafdcec1)
+        [joe: Resolved minor conflict in drivers/foo/bar.c ]
+        Signed-off-by: Joe Smith <joe.smith@foo.org>
+```
 
-The device uses a boot partition and an independent Magisk ramdisk partition.
-Creating a bootable device image additionally needs the original firmware
-DTB, boot header/stub, runtime firmware and matching module filesystem. Those
-local device artifacts and the external compiler are not distributed here.
+## Requirements for other backports: `FROMGIT:`, `FROMLIST:`,
 
-## Validated Checkpoint
+- If the patch has been merged into an upstream maintainer tree, but has not yet
+been merged into Linux mainline
+    - tag the patch subject with `FROMGIT:`
+    - add info on where the patch came from as `(cherry picked from commit <sha1> <repo> <branch>)`. This
+must be a stable maintainer branch (not rebased, so don't use `linux-next` for example).
+    - if changes were required, use `BACKPORT: FROMGIT:`
+    - Example:
+        - if the commit message in the maintainer tree is
+```
+        important patch from upstream
 
-Secure #101 and relaxed #103 both reached normal Android and automatically
-loaded their matching signed modem module. #103 booted Enforcing with module
-`sig_enforce=N`, passed a Magisk `setenforce 0` / `setenforce 1` round trip, and
-was left Enforcing. CE storage, essential services, partition/module readbacks,
-PRMEM and zero WARN/Oops counters were checked. The independent ramdisk was
-unchanged.
+        This is the detailed description of the important patch
 
-This is still a device-specific OEM Android kernel. Android common parity,
-OEM/core separation, stable GKI/KMI, and broad hardware, networking, performance
-and power acceptance remain unfinished.
+        Signed-off-by: Fred Jones <fred.jones@foo.org>
+```
+>- then Joe Smith would upload the patch for the common kernel as
+```
+        FROMGIT: important patch from upstream
 
-## Source History And Documentation
+        This is the detailed description of the important patch
 
-The root-layout migration preserves the previously published Git history and
-commit identities. The original wrapper paths remain visible in old commits.
-See [repository layout](Documentation/allen/repository-layout.md) for the path
-mapping and current dependency layout.
+        Signed-off-by: Fred Jones <fred.jones@foo.org>
 
-- [Stage closeout](Documentation/allen/allen-5.10.274-stage-closeout.md)
-- [Security profile validation](Documentation/allen/clang12-security-relaxed-test.md)
-- [Stable synchronization records](Documentation/allen/linux-5.10-upstream-sync.md)
-- [Historical project README](Documentation/allen/history.md)
-- [Android common contribution guide](Documentation/process/android-common-patches.md)
+        Bug: 135791357
+        (cherry picked from commit 878a2fd9de10b03d11d2f622250285c7e63deace
+         https://git.kernel.org/pub/scm/linux/kernel/git/foo/bar.git test-branch)
+        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
+        Signed-off-by: Joe Smith <joe.smith@foo.org>
+```
 
-COPYING, LICENSES/ and the original per-file copyright and license notices
-remain in force. No blanket replacement license is applied.
+
+- If the patch has been submitted to LKML, but not accepted into any maintainer tree
+    - tag the patch subject with `FROMLIST:`
+    - add a `Link:` tag with a link to the submittal on lore.kernel.org
+    - add a `Bug:` tag with the Android bug (required for patches not accepted into
+a maintainer tree)
+    - if changes were required, use `BACKPORT: FROMLIST:`
+    - Example:
+```
+        FROMLIST: important patch from upstream
+
+        This is the detailed description of the important patch
+
+        Signed-off-by: Fred Jones <fred.jones@foo.org>
+
+        Bug: 135791357
+        Link: https://lore.kernel.org/lkml/20190619171517.GA17557@someone.com/
+        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
+        Signed-off-by: Joe Smith <joe.smith@foo.org>
+```
+
+## Requirements for Android-specific patches: `ANDROID:`
+
+- If the patch is fixing a bug to Android-specific code
+    - tag the patch subject with `ANDROID:`
+    - add a `Fixes:` tag that cites the patch with the bug
+    - Example:
+```
+        ANDROID: fix android-specific bug in foobar.c
+
+        This is the detailed description of the important fix
+
+        Fixes: 1234abcd2468 ("foobar: add cool feature")
+        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
+        Signed-off-by: Joe Smith <joe.smith@foo.org>
+```
+
+- If the patch is a new feature
+    - tag the patch subject with `ANDROID:`
+    - add a `Bug:` tag with the Android bug (required for android-specific features)
+
